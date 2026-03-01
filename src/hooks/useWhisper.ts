@@ -7,6 +7,7 @@ const WEBSOCKET_URL = 'ws://localhost:8765'
 export function useWhisper(enabled: boolean = true) {
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectTimeoutRef = useRef<number>()
+  const lastTextRef = useRef<{ text: string; time: number } | null>(null)
 
   const {
     activeSession,
@@ -71,6 +72,15 @@ export function useWhisper(enabled: boolean = true) {
           const { text, is_final } = data
 
           if (is_final && text.trim()) {
+            // Dedup: same text within 1s ignorieren (Schutz vor Doppelverbindungen)
+            const now = Date.now()
+            if (
+              lastTextRef.current &&
+              lastTextRef.current.text === text &&
+              now - lastTextRef.current.time < 1000
+            ) return
+            lastTextRef.current = { text, time: now }
+
             const triggered = checkForTriggers(text)
 
             if (triggered) {

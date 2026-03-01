@@ -17,10 +17,10 @@ from typing import Optional
 import numpy as np
 import sounddevice as sd
 import websockets
-import whisper
+from faster_whisper import WhisperModel
 
 # Configuration
-MODEL_SIZE = "small"  # tiny, base, small, medium, large
+MODEL_SIZE = "large-v3"  # large-v3 für beste Qualität bei Dialekt
 SAMPLE_RATE = 16000
 CHUNK_DURATION = 3  # seconds per chunk
 LANGUAGE = "de"  # German
@@ -29,7 +29,7 @@ HTTP_PORT = 8766  # For OBS overlay polling
 
 # Global state
 audio_queue: queue.Queue = queue.Queue()
-model: Optional[whisper.Whisper] = None
+model: Optional[WhisperModel] = None
 connected_clients: set = set()
 selected_device: Optional[int] = None
 
@@ -130,15 +130,21 @@ def print_devices():
 
 
 def load_model():
-    """Load Whisper model with CUDA if available"""
+    """Load Faster-Whisper model with CUDA if available"""
     global model
-    print(f"Loading Whisper model '{MODEL_SIZE}'...", file=sys.stderr)
+    print(f"Loading Faster-Whisper model '{MODEL_SIZE}'...", file=sys.stderr)
 
     import torch
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Using device: {device}", file=sys.stderr)
+    if torch.cuda.is_available():
+        device = "cuda"
+        compute_type = "float16"
+    else:
+        device = "cpu"
+        compute_type = "int8"
 
-    model = whisper.load_model(MODEL_SIZE, device=device)
+    print(f"Using device: {device}, compute_type: {compute_type}", file=sys.stderr)
+
+    model = WhisperModel(MODEL_SIZE, device=device, compute_type=compute_type)
     print("Model loaded successfully!", file=sys.stderr)
 
 
@@ -165,15 +171,34 @@ def process_audio():
                 audio_chunk = buffer[:chunk_samples]
                 buffer = buffer[chunk_samples:]
 
-                # Transcribe
-                result = model.transcribe(
+                # Skip silent chunks (energy check before hitting Whisper)
+                rms = np.sqrt(np.mean(audio_chunk ** 2))
+                if rms < 0.005:
+                    continue
+
+                # Transcribe with Faster-Whisper
+                segments, info = model.transcribe(
                     audio_chunk,
                     language=LANGUAGE,
-                    fp16=True,  # Use half precision for speed
-                    task="transcribe"
+                    beam_size=5,
+                    vad_filter=True,
+                    vad_parameters=dict(
+                        min_silence_duration_ms=500,
+                        threshold=0.5,
+                        min_speech_duration_ms=250,
+                    ),
+                    no_speech_threshold=0.5,          # Halluzinations-Filter
+                    condition_on_previous_text=False,  # Verhindert Halluzinations-Loops
+                    compression_ratio_threshold=2.4,
+                    log_prob_threshold=-1.0,
                 )
 
-                text = result["text"].strip()
+                # Segments zusammenfügen, schlechte Segmente herausfiltern
+                valid_texts = []
+                for seg in segments:
+                    if seg.no_speech_prob < 0.5 and seg.avg_logprob > -1.0:
+                        valid_texts.append(seg.text)
+                text = " ".join(valid_texts).strip()
 
                 if text:
                     # Send to all connected clients
