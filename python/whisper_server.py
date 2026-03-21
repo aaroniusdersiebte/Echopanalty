@@ -20,7 +20,7 @@ import websockets
 from faster_whisper import WhisperModel
 
 # Configuration
-MODEL_SIZE = "large-v3"  # large-v3 für beste Qualität bei Dialekt
+MODEL_SIZE = "small"  # small: ausreichend für Verbotswort-Erkennung auf Deutsch, deutlich weniger GPU als medium
 SAMPLE_RATE = 16000
 CHUNK_DURATION = 3  # seconds per chunk
 LANGUAGE = "de"  # German
@@ -31,7 +31,7 @@ HTTP_PORT = 8766  # For OBS overlay polling
 audio_queue: queue.Queue = queue.Queue()
 model: Optional[WhisperModel] = None
 connected_clients: set = set()
-selected_device: Optional[int] = None
+selected_device: Optional[int] = 2
 
 # Game state (shared with OBS overlay via HTTP)
 game_state = {
@@ -137,7 +137,7 @@ def load_model():
     import torch
     if torch.cuda.is_available():
         device = "cuda"
-        compute_type = "float16"
+        compute_type = "int8_float16"  # quantisiert: ~40% schneller als float16
     else:
         device = "cpu"
         compute_type = "int8"
@@ -173,14 +173,14 @@ def process_audio():
 
                 # Skip silent chunks (energy check before hitting Whisper)
                 rms = np.sqrt(np.mean(audio_chunk ** 2))
-                if rms < 0.005:
+                if rms < 0.01:  # etwas aggressiver: mehr Stille-Chunks überspringen
                     continue
 
                 # Transcribe with Faster-Whisper
                 segments, info = model.transcribe(
                     audio_chunk,
                     language=LANGUAGE,
-                    beam_size=5,
+                    beam_size=1,  # greedy decoding: ~3x schneller, ausreichend für Worterkennung
                     vad_filter=True,
                     vad_parameters=dict(
                         min_silence_duration_ms=500,

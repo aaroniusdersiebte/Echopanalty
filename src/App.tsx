@@ -1,26 +1,28 @@
-import { useEffect, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useEffect } from 'react'
 import TitleBar from './components/TitleBar'
 import HeartsDisplay from './components/HeartsDisplay'
 import FailCounter from './components/FailCounter'
-import ChallengeWheel from './components/ChallengeWheel'
-import LiveTranscript from './components/LiveTranscript'
 import SessionSelector from './components/SessionSelector'
 import OBSOverlay from './components/OBSOverlay'
-import StatsView from './components/StatsView'
 import { useGameStore } from './stores/gameStore'
 import { useWhisper } from './hooks/useWhisper'
 
-type Tab = 'dashboard' | 'stats'
-
 function App() {
-  const { activeSession, shieldActive, incrementCombo, isPaused, sessionStartTime, startSession, pauseSession, resumeSession } = useGameStore()
-  const [activeTab, setActiveTab] = useState<Tab>('dashboard')
+  const { activeSession, shieldActive, incrementCombo, isPaused, sessionStartTime, startSession, pauseSession, resumeSession, wheelState, stopWheel } = useGameStore()
   const modules = activeSession?.modules
   const bannedWords = activeSession?.bannedWords || []
 
   // Check if overlay mode via URL parameter
   const isOverlay = new URLSearchParams(window.location.search).get('overlay') === 'true'
+
+  // Auto-stop wheel after animation duration (5s = 4.5s tween + buffer)
+  useEffect(() => {
+    if (!wheelState.isSpinning || !wheelState.targetPunishment) return
+    const timer = setTimeout(() => {
+      stopWheel(wheelState.targetPunishment!)
+    }, 5000)
+    return () => clearTimeout(timer)
+  }, [wheelState.isSpinning])
 
   // Combo Shield Timer - zeitbasiert
   useEffect(() => {
@@ -36,64 +38,27 @@ function App() {
     return () => clearInterval(timer)
   }, [isOverlay, modules?.comboShield, shieldActive, activeSession?.comboTimeSeconds, incrementCombo])
 
-  // Set background based on mode
-  useEffect(() => {
-    if (isOverlay) {
-      // Transparent for OBS
-      document.body.style.background = 'transparent'
-      document.documentElement.style.background = 'transparent'
-    } else {
-      // Dark background for control panel
-      document.body.style.background = '#1c1c1e'
-      document.documentElement.style.background = '#1c1c1e'
-    }
-  }, [isOverlay])
-
   // Connect to Whisper server (only in Control Panel mode, not Overlay)
-  // Overlay reads from localStorage instead
   useWhisper(!isOverlay)
 
-  // OBS Overlay Mode - transparent background, reads state from localStorage
+  // OBS Overlay Mode
   if (isOverlay) {
     return <OBSOverlay />
   }
 
   // Normal Control Panel Mode
   return (
-    <div className="h-screen flex flex-col bg-apple-dark/80 rounded-xl overflow-hidden">
+    <div className="h-screen flex flex-col bg-[#1c1c1e] rounded-xl overflow-hidden">
       <TitleBar />
 
       <main className="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
-        {/* Tab Navigation + Status Bar */}
+        {/* Status Bar */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <div className="flex gap-1 bg-white/5 p-1 rounded-lg">
-              <button
-                onClick={() => setActiveTab('dashboard')}
-                className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${
-                  activeTab === 'dashboard'
-                    ? 'bg-white/10 text-white'
-                    : 'text-white/50 hover:text-white/70'
-                }`}
-              >
-                Dashboard
-              </button>
-              <button
-                onClick={() => setActiveTab('stats')}
-                className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${
-                  activeTab === 'stats'
-                    ? 'bg-white/10 text-white'
-                    : 'text-white/50 hover:text-white/70'
-                }`}
-              >
-                Statistik
-              </button>
-            </div>
-            {activeTab === 'dashboard' && <SessionSelector />}
+            <SessionSelector />
 
             {/* Session Control */}
             {sessionStartTime === null && isPaused ? (
-              // Nicht gestartet
               <button
                 onClick={startSession}
                 className="px-3 py-1.5 text-sm font-medium rounded-lg transition-all flex items-center gap-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/30"
@@ -104,7 +69,6 @@ function App() {
                 Start
               </button>
             ) : isPaused ? (
-              // Pausiert
               <button
                 onClick={resumeSession}
                 className="px-3 py-1.5 text-sm font-medium rounded-lg transition-all flex items-center gap-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30"
@@ -115,7 +79,6 @@ function App() {
                 Weiter
               </button>
             ) : (
-              // Läuft
               <button
                 onClick={pauseSession}
                 className="px-3 py-1.5 text-sm font-medium rounded-lg transition-all flex items-center gap-2 bg-green-500/20 text-green-400 border border-green-500/30 hover:bg-green-500/30"
@@ -128,75 +91,29 @@ function App() {
             )}
           </div>
 
-          {activeTab === 'dashboard' && (
-            <div className="flex items-center gap-4">
-              {bannedWords.length > 0 && (
-                <div className="flex gap-1.5">
-                  {bannedWords.map(word => (
-                    <span
-                      key={word}
-                      className="px-2 py-0.5 bg-fail-red/20 text-fail-red text-xs font-medium rounded-full border border-fail-red/30"
-                    >
-                      {word}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {modules?.hearts ? <HeartsDisplay /> : <FailCounter />}
-            </div>
-          )}
+          <div className="flex items-center gap-4">
+            {bannedWords.length > 0 && (
+              <div className="flex gap-1.5">
+                {bannedWords.map(word => (
+                  <span
+                    key={word}
+                    className="px-2 py-0.5 bg-fail-red/20 text-fail-red text-xs font-medium rounded-full border border-fail-red/30"
+                  >
+                    {word}
+                  </span>
+                ))}
+              </div>
+            )}
+            {modules?.hearts ? <HeartsDisplay /> : <FailCounter />}
+          </div>
         </div>
 
-        {/* Dashboard Tab Content */}
-        {activeTab === 'dashboard' && (
-          <>
-            <AnimatePresence>
-              <WheelContainer />
-            </AnimatePresence>
-            <div className="flex-1 min-h-0">
-              <LiveTranscript />
-            </div>
-          </>
-        )}
-
-        {/* Stats Tab Content */}
-        {activeTab === 'stats' && (
-          <div className="flex-1 min-h-0 overflow-auto">
-            <StatsView />
-          </div>
-        )}
+        {/* Dashboard Content */}
+        <div className="flex-1 min-h-0 flex items-center justify-center">
+          <p className="text-white/30 text-sm">Bereit — Wheel und Transcript laufen im OBS-Overlay</p>
+        </div>
       </main>
     </div>
-  )
-}
-
-function WheelContainer() {
-  const { activeSession, wheelState, currentPunishment, clearPunishment } = useGameStore()
-  const modules = activeSession?.modules
-
-  // Auto-hide punishment after 8 seconds
-  useEffect(() => {
-    if (currentPunishment && !wheelState.isSpinning) {
-      const timer = setTimeout(() => {
-        clearPunishment()
-      }, 8000)
-      return () => clearTimeout(timer)
-    }
-  }, [currentPunishment, wheelState.isSpinning])
-
-  const showWheel = modules?.challengeWheel && (wheelState.isSpinning || currentPunishment)
-
-  if (!showWheel) return null
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      className="flex-shrink-0"
-    >
-      <ChallengeWheel />
-    </motion.div>
   )
 }
 

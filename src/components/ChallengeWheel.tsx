@@ -37,13 +37,9 @@ export default function ChallengeWheel() {
     playSound('wheel-spin')
 
     animate(x, targetPosition, {
-      type: 'spring',
-      stiffness: 18,
-      damping: 15,
-      mass: 1.2,
-      velocity: -3000,
-      restDelta: 0.5,
-      restSpeed: 0.5,
+      type: 'tween',
+      duration: 4.5,
+      ease: [0.12, 0.9, 0.25, 1.0],
       onComplete: () => {
         setDisplayedItemIndex(targetItemIndex)
         playSound('wheel-stop')
@@ -84,18 +80,18 @@ export default function ChallengeWheel() {
               const isSelected = displayedItemIndex === i && !wheelState.isSpinning
 
               return (
-                <motion.div
+                <div
                   key={i}
-                  animate={{
-                    scale: isSelected ? 1.05 : 1,
-                    borderColor: isSelected ? 'rgba(255, 69, 58, 0.8)' : 'rgba(255, 255, 255, 0.1)'
-                  }}
-                  className="flex-shrink-0 w-[200px] glass-light rounded-lg px-4 py-6 text-center border-2 transition-colors"
+                  className={`flex-shrink-0 w-[200px] rounded-lg px-4 py-6 text-center border-2 ${
+                    isSelected
+                      ? 'bg-fail-red/20 border-fail-red/80 scale-105'
+                      : 'bg-[#3a3a3c] border-white/10'
+                  }`}
                 >
                   <span className={`text-sm font-medium ${isSelected ? 'text-fail-red' : 'text-white/80'}`}>
                     {punishment}
                   </span>
-                </motion.div>
+                </div>
               )
             })}
           </motion.div>

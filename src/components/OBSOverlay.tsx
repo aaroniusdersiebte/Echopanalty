@@ -42,7 +42,7 @@ interface GameState {
 }
 
 const HTTP_STATE_URL = 'http://localhost:8766/state'
-const POLL_INTERVAL = 100 // 100ms
+const POLL_INTERVAL = 500 // 500ms
 const TEXT_HIDE_DELAY = 5000
 const PUNISHMENT_HIDE_DELAY = 8000
 
@@ -414,13 +414,9 @@ function OverlayWheel({ wheelState, punishments, visiblePunishment }: OverlayWhe
     playSound('wheel-spin')
 
     animate(x, targetPosition, {
-      type: 'spring',
-      stiffness: 18,
-      damping: 15,
-      mass: 1.2,
-      velocity: -3000,
-      restDelta: 0.5,
-      restSpeed: 0.5,
+      type: 'tween',
+      duration: 4.5,
+      ease: [0.12, 0.9, 0.25, 1.0],
       onComplete: () => {
         setDisplayedItemIndex(targetItemIndex)
         playSound('wheel-stop')
@@ -462,7 +458,7 @@ function OverlayWheel({ wheelState, punishments, visiblePunishment }: OverlayWhe
               return (
                 <div
                   key={i}
-                  className={`flex-shrink-0 w-[220px] px-4 py-8 rounded-xl text-center border-2 transition-all duration-300 ${
+                  className={`flex-shrink-0 w-[220px] px-4 py-8 rounded-xl text-center border-2 ${
                     isSelected
                       ? 'bg-fail-red/30 border-fail-red scale-105'
                       : 'bg-white/10 border-white/20'
